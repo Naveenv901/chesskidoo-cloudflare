@@ -12924,7 +12924,15 @@ syncCoachDropdowns();
 
           const d = await res1.json();
 
-          allCoaches = d.data || d;
+          const rawCoaches = d.data || d;
+
+          // Deduplicate coaches by id (backend LEFT JOIN can produce duplicate rows)
+
+          allCoaches = Array.from(
+
+            new Map(rawCoaches.filter((c) => c && c.id).map((c) => [String(c.id), c])).values(),
+
+          );
 
           window.allCoaches = allCoaches;
 
@@ -20543,7 +20551,23 @@ due_date: (function () {
 
     }
 
-    grid.innerHTML = allCoaches
+    // Deduplicate coaches by id to prevent duplicate entries in the grid
+
+    const uniqueCoaches = Array.from(
+
+      new Map(
+
+        allCoaches
+
+          .filter((c) => c && c.id)
+
+          .map((c) => [String(c.id), c])
+
+      ).values(),
+
+    );
+
+    grid.innerHTML = uniqueCoaches
 
       .slice()
 
