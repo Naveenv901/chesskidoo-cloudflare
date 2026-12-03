@@ -17073,9 +17073,53 @@ setTimeout(function () {
 
     }
 
+    // ── Deduplicate coaches by normalized name (same coach may have multiple DB rows) ──
+    // Merge students, revenue, pending, projected and cost across duplicate name entries.
+    const normName = (n) => String(n || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+    const mergedCoachData = {};
+
+    Object.entries(coachData).forEach(([id, d]) => {
+
+      const key = d.name ? normName(d.name) : `id:${id}`;
+
+      if (!mergedCoachData[key]) {
+
+        mergedCoachData[key] = {
+
+          name: d.name || "Unknown",
+
+          students: 0,
+
+          revenue: 0,
+
+          pending: 0,
+
+          projected: 0,
+
+          cost: 0,
+
+        };
+
+      }
+
+      const m = mergedCoachData[key];
+
+      m.students += d.students;
+
+      m.revenue += d.revenue;
+
+      m.pending += d.pending;
+
+      m.projected += d.projected;
+
+      m.cost += d.cost;
+
+    });
+
     // Sort alphabetically by coach name (keep "Unassigned / Academy" last).
 
-    const sorted = Object.entries(coachData).sort((a, b) => {
+    const sorted = Object.entries(mergedCoachData).sort((a, b) => {
 
       const an = (a[1].name || "").toLowerCase(),
 
