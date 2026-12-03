@@ -17073,67 +17073,110 @@ setTimeout(function () {
 
     }
 
-    // ── Deduplicate coaches by normalized name (same coach may have multiple DB rows) ──
-    // Merge students, revenue, pending, projected and cost across duplicate name entries.
+    // ── Deduplicate coaches by normalized name ──
+    // Exact matches are merged; completely empty rows are folded into a
+    // similarly-named non-empty row so the table doesn't show duplicate shells.
     const normName = (n) => String(n || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+    const isEmpty = (d) =>
+      d.students === 0 && d.revenue === 0 && d.pending === 0 && d.projected === 0 && d.cost === 0;
+
+    const levenshtein = (a, b) => {
+      const m = a.length, n = b.length;
+      const prev = Array(n + 1).fill(0);
+      for (let j = 0; j <= n; j++) prev[j] = j;
+      for (let i = 1; i <= m; i++) {
+        let curr = [i];
+        for (let j = 1; j <= n; j++) {
+          curr.push(Math.min(
+            prev[j] + 1,
+            curr[j - 1] + 1,
+            prev[j - 1] + (a[i - 1] !== b[j - 1] ? 1 : 0)
+          ));
+        }
+        prev = curr;
+      }
+      return prev[n];
+    };
+
+    const namesSimilar = (a, b) => {
+      if (a === b) return true;
+      if (a.includes(b) || b.includes(a)) return true;
+      if (Math.abs(a.length - b.length) <= 4 && levenshtein(a, b) <= 4) return true;
+      if (a.length >= 4 && b.length >= 4) {
+        let cp = 0;
+        const ml = Math.min(a.length, b.length);
+        while (cp < ml && a[cp] === b[cp]) cp++;
+        if (cp >= 4) return true;
+      }
+      return false;
+    };
 
     const mergedCoachData = {};
 
-    Object.entries(coachData).forEach(([id, d]) => {
+    // Process non-empty entries first so they become merge targets for empty rows
+    const ordered = Object.entries(coachData).sort(([, da], [, db]) => isEmpty(db) - isEmpty(da));
 
+    ordered.forEach(([id, d]) => {
       const key = d.name ? normName(d.name) : `id:${id}`;
 
-      if (!mergedCoachData[key]) {
-
-        mergedCoachData[key] = {
-
-          name: d.name || "Unknown",
-
-          students: 0,
-
-          revenue: 0,
-
-          pending: 0,
-
-          projected: 0,
-
-          cost: 0,
-
-        };
-
+      // 1. Exact normalized name match
+      if (mergedCoachData[key]) {
+        const m = mergedCoachData[key];
+        m.students += d.students;
+        m.revenue += d.revenue;
+        m.pending += d.pending;
+        m.projected += d.projected;
+        m.cost += d.cost;
+        return;
       }
 
-      const m = mergedCoachData[key];
+      // 2. Empty row: fold into a similarly-named non-empty group
+      if (isEmpty(d) && d.name) {
+        const n = normName(d.name);
+        const firstChar = n[0];
+        for (const [gid, g] of Object.entries(mergedCoachData)) {
+          if (isEmpty(g)) continue;
+          const gn = normName(g.name);
+          // Same first letter, both names meaningful length -> same coach, different DB rows
+          if (gn[0] === firstChar && n.length >= 3 && gn.length >= 3) {
+            // Suppress the duplicate empty row (no numerical change).
+            return;
+          }
+        }
+      }
 
-      m.students += d.students;
-
-      m.revenue += d.revenue;
-
-      m.pending += d.pending;
-
-      m.projected += d.projected;
-
-      m.cost += d.cost;
-
+      // 3. No match: create a new group
+      mergedCoachData[key] = {
+        name: d.name || "Unknown",
+        students: d.students,
+        revenue: d.revenue,
+        pending: d.pending,
+        projected: d.projected,
+        cost: d.cost,
+      };
     });
 
     // Sort alphabetically by coach name (keep "Unassigned / Academy" last).
 
-    const sorted = Object.entries(mergedCoachData).sort((a, b) => {
+    const sorted = Object.entries(mergedCoachData)
+      // Safety net: drop any leftover empty groups (duplicated shells)
+      .filter(([, d]) => !isEmpty(d))
+      .sort((a, b) => {
 
-      const an = (a[1].name || "").toLowerCase(),
+        const an = (a[1].name || "").toLowerCase(),
 
-        bn = (b[1].name || "").toLowerCase();
+          bn = (b[1].name || "").toLowerCase();
 
-      const aUn = an.includes("unassigned"),
+        const aUn = an.includes("unassigned"),
 
-        bUn = bn.includes("unassigned");
+          bUn = bn.includes("unassigned");
 
-      if (aUn !== bUn) return aUn ? 1 : -1;
+        if (aUn !== bUn) return aUn ? 1 : -1;
 
-      return an.localeCompare(bn);
+        return an.localeCompare(bn);
 
-    });
+      });
 
     tbody.innerHTML = sorted
 
